@@ -1,0 +1,11 @@
+*.local.md
+# Working notes of the maintainer, not part of the public repository
+CLAUDE.md
+__pycache__/
+.venv/
+.env
+*.env
+.coverage
+.*_cache/
+*.db
+*.db-*

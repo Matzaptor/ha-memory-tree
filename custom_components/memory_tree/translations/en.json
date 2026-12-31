@@ -1,0 +1,51 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Memory Tree",
+        "description": "Choose what a speaker nobody has identified may do. You can change it later.",
+        "data": {
+          "unknown_access": "When nobody is identified",
+          "trust_voice": "Trust recognised voices",
+          "shared_users": "Shared accounts",
+          "shared_devices": "Shared devices"
+        },
+        "data_description": {
+          "unknown_access": "Voice satellites, automations and shared accounts do not identify anyone. Personal memories stay closed to them whatever you choose.",
+          "trust_voice": "Only with a voice recognition integration. A voice can be imitated or recorded.",
+          "shared_users": "Accounts used by more than one person, such as the one of a wall tablet.",
+          "shared_devices": "Devices used by more than one person, whoever is signed in on them."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Memory Tree options",
+        "description": "Choose what a speaker nobody has identified may do. You can change it later.",
+        "data": {
+          "unknown_access": "When nobody is identified",
+          "trust_voice": "Trust recognised voices",
+          "shared_users": "Shared accounts",
+          "shared_devices": "Shared devices"
+        },
+        "data_description": {
+          "unknown_access": "Voice satellites, automations and shared accounts do not identify anyone. Personal memories stay closed to them whatever you choose.",
+          "trust_voice": "Only with a voice recognition integration. A voice can be imitated or recorded.",
+          "shared_users": "Accounts used by more than one person, such as the one of a wall tablet.",
+          "shared_devices": "Devices used by more than one person, whoever is signed in on them."
+        }
+      }
+    }
+  },
+  "selector": {
+    "unknown_access": {
+      "options": {
+        "closed": "Closed: read general knowledge only, save nothing",
+        "read": "Read the household memories, save nothing",
+        "read_add": "Read the household memories and add to them (marked unverified)"
+      }
+    }
+  }
+}

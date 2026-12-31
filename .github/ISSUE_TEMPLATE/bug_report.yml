@@ -1,0 +1,32 @@
+name: Bug report
+description: Something does not behave as described in the README
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        This issue is **public**. Do not paste memories, names or other personal data.
+  - type: input
+    attributes:
+      label: Home Assistant version
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Memory Tree version
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Conversation agent and model
+      description: For example "Anthropic, claude-haiku-5-5".
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Diagnostics
+      description: The file downloaded from the integration page. It holds counts, not memories.
+      render: json

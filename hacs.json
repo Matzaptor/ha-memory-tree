@@ -1,0 +1,7 @@
+{
+  "name": "Memory Tree",
+  "homeassistant": "2026.12.0",
+  "zip_release": true,
+  "filename": "memory_tree.zip",
+  "hide_default_branch": true
+}

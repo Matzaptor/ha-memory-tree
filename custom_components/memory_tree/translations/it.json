@@ -1,0 +1,51 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Memory Tree",
+        "description": "Scegli cosa può fare chi non è stato identificato. Potrai cambiarlo in seguito.",
+        "data": {
+          "unknown_access": "Quando non si sa chi parla",
+          "trust_voice": "Fidati delle voci riconosciute",
+          "shared_users": "Account condivisi",
+          "shared_devices": "Dispositivi condivisi"
+        },
+        "data_description": {
+          "unknown_access": "Satelliti vocali, automazioni e account condivisi non identificano nessuno. Le memorie personali restano chiuse a loro, qualunque cosa tu scelga.",
+          "trust_voice": "Serve solo con un'integrazione di riconoscimento vocale. Una voce può essere imitata o registrata.",
+          "shared_users": "Account usati da più persone, come quello di un tablet a muro.",
+          "shared_devices": "Dispositivi usati da più persone, chiunque vi abbia fatto l'accesso."
+        }
+      }
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opzioni di Memory Tree",
+        "description": "Scegli cosa può fare chi non è stato identificato. Potrai cambiarlo in seguito.",
+        "data": {
+          "unknown_access": "Quando non si sa chi parla",
+          "trust_voice": "Fidati delle voci riconosciute",
+          "shared_users": "Account condivisi",
+          "shared_devices": "Dispositivi condivisi"
+        },
+        "data_description": {
+          "unknown_access": "Satelliti vocali, automazioni e account condivisi non identificano nessuno. Le memorie personali restano chiuse a loro, qualunque cosa tu scelga.",
+          "trust_voice": "Serve solo con un'integrazione di riconoscimento vocale. Una voce può essere imitata o registrata.",
+          "shared_users": "Account usati da più persone, come quello di un tablet a muro.",
+          "shared_devices": "Dispositivi usati da più persone, chiunque vi abbia fatto l'accesso."
+        }
+      }
+    }
+  },
+  "selector": {
+    "unknown_access": {
+      "options": {
+        "closed": "Chiuso: legge solo le conoscenze comuni, non salva nulla",
+        "read": "Legge le memorie di casa, non salva nulla",
+        "read_add": "Legge le memorie di casa e ne aggiunge (segnate come non verificate)"
+      }
+    }
+  }
+}

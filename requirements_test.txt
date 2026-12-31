@@ -1,0 +1,8 @@
+# Tested version, never older than the minimum in hacs.json. The bluetooth extra pins
+# the libraries the test fixtures patch to the versions Home Assistant uses.
+pytest-homeassistant[bluetooth]==2026.12.4
+pytest-cov==7.1.0
+mypy==2.5.0
+ruff==0.17.8
+# The libraries of the integrations the tests set up (panel, conversation) are
+# installed at the versions of the tested Home Assistant: see CONTRIBUTING.md.
