@@ -45,6 +45,14 @@ const STRINGS = {
     detachedCount: "{count} memories, hidden from everybody",
     attach: "Give to…",
     emptySpace: "No topics yet.",
+    audience: "Who else can hear it",
+    audienceDefaultPerson: "Only me",
+    audienceDefaultShared: "As set in the options",
+    audienceHousehold: "Everyone who lives here",
+    audienceEveryone: "Anyone, also an unrecognised voice",
+    sharedHousehold: "Shared with the household",
+    sharedEveryone: "Anyone can hear it",
+    readOnly: "Shared with you: read only.",
     errors: {
       sensitive: "This looks like a password, a code or bank data: it is not stored.",
       duplicate: "This is already saved.",
@@ -92,6 +100,14 @@ const STRINGS = {
     detachedCount: "{count} memorie, nascoste a tutti",
     attach: "Assegna a…",
     emptySpace: "Ancora nessun argomento.",
+    audience: "Chi altro può sentirla",
+    audienceDefaultPerson: "Solo io",
+    audienceDefaultShared: "Come da opzioni",
+    audienceHousehold: "Chi abita in casa",
+    audienceEveryone: "Chiunque, anche una voce non riconosciuta",
+    sharedHousehold: "Condivisa con chi abita in casa",
+    sharedEveryone: "La può sentire chiunque",
+    readOnly: "Condivise con te: solo lettura.",
     errors: {
       sensitive: "Sembra una password, un codice o un dato bancario: non viene salvato.",
       duplicate: "È già salvata.",
@@ -467,6 +483,33 @@ class MemoryTreePanel extends HTMLElement {
     return options.sort((a, b) => a.label.localeCompare(b.label));
   }
 
+  _audienceField() {
+    const form = this._form;
+    const owner = this._data.owners.find((o) => o.branches.some((b) => b.id === form.branchId));
+    if (!owner?.audiences.length) return null;
+    const usual = owner.kind === "person" ? "audienceDefaultPerson" : "audienceDefaultShared";
+    const labels = { household: "audienceHousehold", everyone: "audienceEveryone" };
+    // A level that the tree of the chosen topic does not offer falls back to the usual one
+    if (!owner.audiences.includes(form.audience)) form.audience = "default";
+    return element(
+      "label",
+      {},
+      element("span", { text: this._t("audience") }),
+      element(
+        "select",
+        {
+          "data-field": "audience",
+          onchange: (event) => {
+            form.audience = event.target.value;
+          },
+        },
+        [["default", usual], ...owner.audiences.map((a) => [a, labels[a]])].map(([value, label]) =>
+          element("option", { value, text: this._t(label), selected: value === form.audience })
+        )
+      )
+    );
+  }
+
   _memoryForm() {
     const form = this._form;
     return element(
@@ -484,6 +527,8 @@ class MemoryTreePanel extends HTMLElement {
               "data-field": "branchId",
               onchange: (event) => {
                 form.branchId = event.target.value;
+                // Another tree offers other levels of sharing
+                this._render();
               },
             },
             this._topics().map((t) =>
@@ -493,8 +538,10 @@ class MemoryTreePanel extends HTMLElement {
         ),
       this._data.identified && this._field("pinned", this._t("pinned"), "input", { type: "checkbox" }),
       this._field("expires", this._t("expires"), "input", { type: "date" }),
+      this._audienceField(),
       this._formButtons(() => {
         const data = {
+          audience: form.audience,
           branch_id: form.branchId,
           text: form.text,
           pinned: form.pinned,
@@ -522,6 +569,11 @@ class MemoryTreePanel extends HTMLElement {
         { class: "row meta" },
         memory.unverified && element("span", { class: "badge", text: this._t("unverified") }),
         memory.pinned && element("span", { text: `📌 ${this._t("pinned")}` }),
+        memory.audience !== "default" &&
+          element("span", {
+            class: "badge",
+            text: this._t(memory.audience === "everyone" ? "sharedEveryone" : "sharedHousehold"),
+          }),
         memory.expires &&
           element("span", {
             class: memory.expires < today ? "badge" : "",
@@ -549,6 +601,7 @@ class MemoryTreePanel extends HTMLElement {
                 text: memory.text,
                 pinned: memory.pinned,
                 expires: memory.expires || "",
+                audience: memory.audience,
               }),
           }),
           this._deleteButton(`memory-${memory.id}`, () =>
@@ -601,6 +654,7 @@ class MemoryTreePanel extends HTMLElement {
         : [
             element("h2", { text: branch.name }),
             branch.unverified && element("span", { class: "badge", text: this._t("unverified") }),
+            owner.shared_only && element("p", { class: "meta", text: this._t("readOnly") }),
             element("p", { text: branch.description }),
             branch.notes && element("p", { class: "meta", text: branch.notes }),
           ],
@@ -665,6 +719,7 @@ class MemoryTreePanel extends HTMLElement {
                     text: "",
                     pinned: false,
                     expires: "",
+                    audience: "default",
                   }),
               })
             ))
@@ -673,10 +728,12 @@ class MemoryTreePanel extends HTMLElement {
 
   _ownerDetail(owner) {
     const empty = owner.branches.length === 0;
+    const note = owner.shared_only && element("p", { class: "meta", text: this._t("readOnly") });
     return element(
       "section",
       { class: "card" },
       element("h2", { text: this._ownerName(owner) }),
+      note,
       element("p", { text: owner.description }),
       empty && element("p", { class: "meta", text: this._t("emptySpace") }),
       element(

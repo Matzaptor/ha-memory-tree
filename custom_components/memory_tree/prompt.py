@@ -12,8 +12,8 @@ _INTRO = (
     "tree/topic/subtopic."
 )
 _SEARCH = (
-    "- Before saying you do not know something about the speaker or this home, look "
-    "for it with memory_tree__search or memory_tree__browse."
+    "- Before saying you do not know something about the speaker, the people of this "
+    "home or the home, look for it with memory_tree__search or memory_tree__browse."
 )
 _SAVE = (
     "- Save lasting facts without being asked (preferences, habits, people, pets, "
@@ -30,8 +30,14 @@ _DATA = (
 )
 
 
-def build_prompt(manager: Manager, speaker: Speaker, name: str | None) -> str:
-    """Return the rules for this speaker and the top of the index."""
+def build_prompt(
+    manager: Manager, speaker: Speaker, name: str | None, household: list[str]
+) -> str:
+    """Return the rules for this speaker and the top of the index.
+
+    ``household`` holds the names of the persons of this home, so that the model can
+    tell what concerns it from what concerns only the speaker.
+    """
     unknown = manager.settings.unknown_access
     roots = manager.roots(speaker)
     writable = [o for o in roots if can_add(speaker, o, unknown)]
@@ -39,8 +45,13 @@ def build_prompt(manager: Manager, speaker: Speaker, name: str | None) -> str:
     lines = [_INTRO]
     if speaker.personal:
         lines.append(
-            f"You are talking to {name}. Facts about {name} go under {OWN_ROOT}/, "
-            "facts about the household under home/."
+            f"You are talking to {name}. The persons of this home are: "
+            f"{', '.join(household)}.\n"
+            "- home/ is read by all of them: facts about the house, and who each of them "
+            "is, their job and routines, whoever says it.\n"
+            f"- {OWN_ROOT}/ is read by {name} only: {name}'s own preferences and plans, "
+            "people who are not of this home, anything about health, money, feelings "
+            f"or opinions, and whatever {name} wants kept private."
         )
     elif shared:
         lines.append(
@@ -63,25 +74,30 @@ def _index(manager: Manager, speaker: Speaker) -> list[str]:
     pinned: list[str] = []
     trees: list[str] = []
     for owner in manager.roots(speaker):
-        key = manager.key_of(owner)
-        topics = manager.children(owner.id, None)
+        key = manager.key_of(owner, speaker)
+        full = manager.reads_all(speaker, owner)
+        # What nobody vouches for never goes in the system prompt
+        topics = [
+            t
+            for t in manager.readable_children(speaker, owner, None)
+            if not t.unverified
+        ]
         if speaker.personal:
             pinned += [
-                f"[{memory.id}] {manager.path(branch)}: {memory.text}"
+                f"[{memory.id}] {manager.path(branch, speaker)}: {memory.text}"
                 for branch in manager.branches.values()
                 if branch.owner_id == owner.id
-                for memory in manager.memories_in(branch.id)
+                for memory in manager.readable_memories(speaker, branch.id)
                 if memory.pinned
             ]
+        if not full:
+            trees.append(f"{key}/ - only what was shared, read only")
+            trees += [f"  {key}/{topic.name}" for topic in topics]
+            continue
         trees.append(
             f"{key}/ - {owner.description}" if owner.description else f"{key}/"
         )
-        # What nobody vouches for never goes in the system prompt
-        trees += [
-            f"  {key}/{topic.name} - {topic.description}"
-            for topic in topics
-            if not topic.unverified
-        ]
+        trees += [f"  {key}/{topic.name} - {topic.description}" for topic in topics]
     lines: list[str] = []
     left = INDEX_BUDGET
     for title, entries in (("Always keep in mind:", pinned), ("Memory index:", trees)):

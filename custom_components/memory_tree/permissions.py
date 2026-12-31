@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .const import OWNER_COMMONS, UnknownAccess
-from .models import Branch, Memory, Owner, OwnerKind, Source
+from .models import Audience, Branch, Memory, Owner, OwnerKind, Source
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +41,36 @@ def can_read(speaker: Speaker, owner: Owner, unknown: UnknownAccess) -> bool:
     if speaker.identified:
         return True
     return unknown is not UnknownAccess.CLOSED or owner.id == OWNER_COMMONS
+
+
+def can_read_memory(
+    speaker: Speaker, owner: Owner, memory: Memory, unknown: UnknownAccess
+) -> bool:
+    """Whether the speaker may hear a memory: from their tree, or shared with them."""
+    if can_read(speaker, owner, unknown):
+        return True
+    if owner.detached or memory.audience is Audience.DEFAULT:
+        return False
+    return speaker.identified or memory.audience is Audience.EVERYONE
+
+
+def audiences(
+    speaker: Speaker, owner: Owner, unknown: UnknownAccess
+) -> tuple[Audience, ...]:
+    """Return how far the speaker may open the memories of a tree.
+
+    Only a signed-in person in the panel may: a model can be talked into anything.
+    """
+    if (
+        speaker.source is not Source.PANEL
+        or not speaker.identified
+        or owner.id == OWNER_COMMONS
+        or not can_add(speaker, owner, unknown)
+    ):
+        return ()
+    if owner.kind is OwnerKind.PERSON:
+        return (Audience.HOUSEHOLD, Audience.EVERYONE)
+    return (Audience.EVERYONE,)
 
 
 def can_add(speaker: Speaker, owner: Owner, unknown: UnknownAccess) -> bool:

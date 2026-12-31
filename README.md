@@ -10,7 +10,7 @@ The agent saves lasting facts, files them by topic, corrects them when they chan
 when they matter. Each person has a private tree; the household shares others. Who may read what
 is enforced in code, not asked of the model.
 
-**Status:** 0.1.0, a first test release. Expect rough edges and keep a backup.
+**Status:** 0.1.1, a test release. Expect rough edges and keep a backup.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ No add-on, database or extra hardware.
 ## Installation
 
 With HACS: add this repository as a custom repository of type **Integration**, search for
-**Memory Tree**, install and restart Home Assistant. While 0.1.0 is a pre-release, enable beta
+**Memory Tree**, install and restart Home Assistant. While releases are pre-releases, enable beta
 versions for this repository to see it.
 
 By hand: unpack `memory_tree.zip` from the release into `config/custom_components/memory_tree/`
@@ -62,8 +62,31 @@ Home Assistant tells who is signed in, not who is talking.
 
 | Speaker | Own tree | Other people's | `home` and shared trees | `commons` |
 |---|---|---|---|---|
-| A person | read, write | nothing | read, write | read, write |
-| Unknown | none | nothing | set by you | set by you |
+| A person | read, write | only what they shared | read, write | read, write |
+| Unknown | none | only what they shared with everyone | set by you, plus what was shared with everyone | set by you |
+
+The agent files what you say about the people who live with you under `home`, where they read it
+too. What concerns only you, people who do not live there, and delicate matters such as health or
+money go under `me`. That choice is the model's: check the panel.
+
+## Sharing a memory
+
+In the **Memory** panel, edit a memory and choose **Who else can hear it**:
+
+| Choice | Heard by |
+|---|---|
+| Only me (your tree) or as set in the options (shared trees) | the usual readers |
+| Everyone who lives here | every identified person |
+| Anyone, also an unrecognised voice | also voice satellites and guests, whatever the options say |
+
+- Sharing opens **reading** that one memory. The others see its topic names, not the topic
+  descriptions, notes or other memories.
+- Only a signed-in person can share, in the panel. The agent has no way to do it.
+- Sharing covers the text you saw: if the agent rewrites the memory, or it moves to another tree,
+  sharing ends and you choose again.
+
+A voice satellite cannot tell a family member from a stranger: what **Anyone** hears, a visitor
+in the room hears too.
 
 ## Options
 
@@ -98,6 +121,7 @@ Removing a person hides their tree at once; nothing is deleted until an administ
   logs that administrators see.
 - The agent refuses to save text that looks like a password, a code, a payment card or a bank
   account. This is a safety net, not a guarantee: do not rely on it.
+- What you share is heard by others: once said, it cannot be taken back.
 - A memory is information, never an authorisation. Do not use it to decide who may open a door.
 - A person removed and created again with the same name while the integration is not loaded
   would get the old memories.

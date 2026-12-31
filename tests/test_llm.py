@@ -24,7 +24,13 @@ async def test_remember_and_recall(
     await setup()
     api = await assist(hass, context(house.anna))
     assert tool_names(api) == ALL
-    assert "You are talking to Anna." in api.api_prompt
+    # The model is told who lives here, to file what concerns them where they see it
+    assert (
+        "You are talking to Anna. The persons of this home are: Anna, Ben."
+        in api.api_prompt
+    )
+    assert "home/ is read by all of them" in api.api_prompt
+    assert "me/ is read by Anna only" in api.api_prompt
 
     saved = await call(
         api,
@@ -157,6 +163,8 @@ async def test_read_add(hass: HomeAssistant, house: House, setup: Setup) -> None
     voice = await assist(hass, context(device_id=house.satellite))
     assert tool_names(voice) == ALL
     assert "cannot keep personal memories" in voice.api_prompt
+    # Nor the names of who lives here
+    assert "persons of this home" not in voice.api_prompt
 
     added = await call(
         voice,

@@ -21,7 +21,7 @@ from homeassistant.helpers.llm import (
 from .const import BROWSE_LIMIT, DOMAIN
 from .errors import MemoryTreeError
 from .identity import async_is_satellite, async_persons, async_resolve_speaker
-from .models import Branch, Memory, Owner
+from .models import Audience, Branch, Memory, Owner
 from .permissions import Speaker, can_add
 from .prompt import build_prompt
 
@@ -45,43 +45,57 @@ def _memory(memory: Memory) -> dict[str, Any]:
         data["pinned"] = True
     if memory.expires:
         data["expires"] = memory.expires
+    if memory.audience is not Audience.DEFAULT:
+        data["shared_with"] = memory.audience.value
     return data
 
 
-def _topic(manager: Manager, branch: Branch) -> dict[str, Any]:
+def _topic(manager: Manager, speaker: Speaker, branch: Branch) -> dict[str, Any]:
     data: dict[str, Any] = {
-        "path": manager.path(branch),
-        "description": branch.description,
-        "memories": len(manager.memories_in(branch.id)),
+        "path": manager.path(branch, speaker),
+        "memories": len(manager.readable_memories(speaker, branch.id)),
     }
+    if manager.reads_all(speaker, manager.owners[branch.owner_id]):
+        data["description"] = branch.description
     if branch.unverified:
         data["unverified"] = True
     return data
 
 
-def _tree(manager: Manager, owner: Owner) -> dict[str, Any]:
-    return {
-        "path": manager.key_of(owner),
-        "description": owner.description,
-        "topics": [_topic(manager, b) for b in manager.children(owner.id, None)],
+def _tree(manager: Manager, speaker: Speaker, owner: Owner) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "path": manager.key_of(owner, speaker),
+        "topics": [
+            _topic(manager, speaker, b)
+            for b in manager.readable_children(speaker, owner, None)
+        ],
     }
+    if manager.reads_all(speaker, owner):
+        data["description"] = owner.description
+    else:
+        data["read_only"] = True
+    return data
 
 
 def _browse(manager: Manager, speaker: Speaker, args: dict[str, Any]) -> dict[str, Any]:
     if not args.get("path", "").strip("/ "):
-        return {"trees": [_tree(manager, o) for o in manager.roots(speaker)]}
+        return {"trees": [_tree(manager, speaker, o) for o in manager.roots(speaker)]}
     owner, branch = manager.resolve(speaker, args["path"])
     if branch is None:
-        return _tree(manager, owner)
-    memories = manager.memories_in(branch.id)
+        return _tree(manager, speaker, owner)
+    memories = manager.readable_memories(speaker, branch.id)
     result: dict[str, Any] = {
-        "path": manager.path(branch),
-        "description": branch.description,
-        "topics": [_topic(manager, b) for b in manager.children(owner.id, branch.id)],
+        "path": manager.path(branch, speaker),
+        "topics": [
+            _topic(manager, speaker, b)
+            for b in manager.readable_children(speaker, owner, branch.id)
+        ],
         "memories": [_memory(m) for m in memories[-BROWSE_LIMIT:]],
     }
-    if branch.notes:
-        result["notes"] = branch.notes
+    if manager.reads_all(speaker, owner):
+        result["description"] = branch.description
+        if branch.notes:
+            result["notes"] = branch.notes
     if len(memories) > BROWSE_LIMIT:
         result["older_memories_not_listed"] = len(memories) - BROWSE_LIMIT
     return result
@@ -97,7 +111,10 @@ def _search(manager: Manager, speaker: Speaker, args: dict[str, Any]) -> dict[st
         }
     return {
         "results": [
-            {**_memory(m), "path": manager.path(manager.branches[m.branch_id])}
+            {
+                **_memory(m),
+                "path": manager.path(manager.branches[m.branch_id], speaker),
+            }
             for m in found
         ]
     }
@@ -106,6 +123,8 @@ def _search(manager: Manager, speaker: Speaker, args: dict[str, Any]) -> dict[st
 def _remember(
     manager: Manager, speaker: Speaker, args: dict[str, Any]
 ) -> dict[str, Any]:
+    replaced = manager.memories.get(args.get("replaces") or "")
+    shared = replaced is not None and replaced.audience is not Audience.DEFAULT
     memory = manager.remember(
         speaker,
         args["path"],
@@ -115,10 +134,16 @@ def _remember(
         pinned=args.get("pinned"),
         expires=args.get("expires") or None,
     )
-    return {
+    result: dict[str, Any] = {
         "saved": memory.id,
-        "path": manager.path(manager.branches[memory.branch_id]),
+        "path": manager.path(manager.branches[memory.branch_id], speaker),
     }
+    if shared and memory.audience is Audience.DEFAULT:
+        result["sharing_ended"] = (
+            "The old text was shared, the new one is not. Tell the user they can "
+            "share it again in the Memory panel."
+        )
+    return result
 
 
 def _forget(manager: Manager, speaker: Speaker, args: dict[str, Any]) -> dict[str, Any]:
@@ -140,7 +165,10 @@ def _organize(
     )
     if branch is None:
         return {"deleted": args["path"]}
-    return {"path": manager.path(branch), "description": branch.description}
+    return {
+        "path": manager.path(branch, speaker),
+        "description": branch.description,
+    }
 
 
 class MemoryTool(Tool):
@@ -325,8 +353,13 @@ def async_get_tools(
         can_add(speaker, owner, manager.settings.unknown_access)
         for owner in manager.roots(speaker)
     )
-    name = async_persons(hass).get(speaker.person_id) if speaker.person_id else None
+    persons = async_persons(hass)
     return LLMTools(
         tools=list(_ALL_TOOLS if writable else _READ_TOOLS),
-        prompt=build_prompt(manager, speaker, name),
+        prompt=build_prompt(
+            manager,
+            speaker,
+            persons.get(speaker.person_id) if speaker.person_id else None,
+            sorted(persons.values()),
+        ),
     )

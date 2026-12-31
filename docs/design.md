@@ -1,6 +1,6 @@
 # Design
 
-**Status: implemented in 0.1.0.**
+**Status: implemented in 0.1.1.**
 
 Facts this design relies on are in [design-notes.md](design-notes.md).
 
@@ -28,7 +28,7 @@ one other person.
 |---|---|
 | Owner | own random id, kind (`person`, `shared`), person `id` for persons, name, description, state (`active`, `detached`) |
 | Branch | id, owner, parent, name, description (required), notes, unverified |
-| Memory | id, branch, text (max 500 characters), pinned, author, source (`account`, `voice`, `unknown`, `panel`), created, updated, optional expiry |
+| Memory | id, branch, text (max 500 characters), audience, pinned, author, source (`account`, `voice`, `unknown`, `panel`), created, updated, optional expiry |
 
 - Persons get an owner automatically. Two shared owners are built in: `home` (facts about this
   household) and `commons` (knowledge that does not depend on the household). More shared owners
@@ -73,6 +73,24 @@ With `read_add`:
 
 Administrators get no extra access through the agent or the panel, except to detached owners
 (below).
+
+## Sharing
+
+A home needs to pass some facts around: who works where, when the bin goes out. Home Assistant
+has no permission model for that, so a memory carries its own audience: `default` (the readers
+of its tree), `household` (every identified person) or `everyone` (also unknown).
+
+- Per memory, not per topic: the person shares a sentence they read, and nothing added later to
+  the same topic is exposed by that choice.
+- Set only by a signed-in person in the panel. A model can be talked into anything, so no tool
+  can set or widen it.
+- Reading only. A tree shared in part shows the names of the topics on the way, nothing else.
+- Ends when anything but the panel rewrites the text, or the memory moves to another tree.
+- `unknown` cannot be told apart from a stranger: what `everyone` hears, a guest hears. That is
+  the price of voice without recognition, and why it is chosen memory by memory.
+
+Filing is separate from sharing: the prompt names the persons of the home, so that facts about
+them land in `home`, and delicate or outside matters in `me`.
 
 ## Tools
 

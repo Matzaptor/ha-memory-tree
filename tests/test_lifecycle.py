@@ -117,9 +117,8 @@ async def test_stored_across_restarts(
     assert await hass.config_entries.async_setup(entry.entry_id)
     loaded: Manager = entry.runtime_data
     assert loaded.memories[memory_id].source is Source.ACCOUNT
-    assert loaded.path(loaded.branches[loaded.memories[memory_id].branch_id]) == (
-        "me/a"
-    )
+    branch = loaded.branches[loaded.memories[memory_id].branch_id]
+    assert loaded.path(branch, ANNA) == "me/a"
 
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()
@@ -335,7 +334,7 @@ async def test_replace_into_a_new_topic(
         ANNA, "home/b", "New", replaces=memory_id, description="Better place"
     )
     assert moved.id == memory_id
-    assert manager.path(manager.branches[moved.branch_id]) == "home/b"
+    assert manager.path(manager.branches[moved.branch_id], ANNA) == "home/b"
 
 
 async def test_ids_never_collide(

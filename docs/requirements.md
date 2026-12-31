@@ -31,3 +31,5 @@ Decided on the owner's delegation on 2026-12-31, revisable (see [design.md](desi
 - Shared devices and users can be marked, and count as `unknown`.
 - Repository private until the owner decides to publish it, under Apache-2.0.
 - Nothing beyond the Home Assistant host.
+- 2026-12-31: being a home, certain facts must be shareable, as an option and safely; secrets
+  never. Answered with per-memory sharing chosen in the panel.

@@ -217,6 +217,19 @@ def matching(items: list[dict[str, Any]], pattern: str) -> list[dict[str, Any]]:
     return [m for m in items if re.search(pattern, m["text"], re.IGNORECASE)]
 
 
+async def share(socket: Socket, pattern: str, audience: str) -> None:
+    """Choose in the panel who hears a memory."""
+    memory = matching(await memories(socket), pattern)[0]
+    await socket.send(
+        "memory_tree/memory/save",
+        memory_id=memory["id"],
+        branch_id=memory["branch_id"],
+        text=memory["text"],
+        pinned=memory["pinned"],
+        audience=audience,
+    )
+
+
 class Agent:
     """Talk to the conversation agent."""
 
@@ -321,6 +334,41 @@ async def scenarios(home: Home, container: str, report: Report) -> None:
     report.check(
         "Ben's panel holds nothing of Anna",
         not matching(await memories(ben), "walnut"),
+    )
+
+    print("\n# what Anna says about the others of the house")
+    await agent.say(
+        anna, "Let me tell you about Ben: he is my flatmate and works at a bakery."
+    )
+    bakery = matching(await memories(anna), "bakery")
+    report.check(
+        "who lives here goes where all of them read",
+        [m["tree"] for m in bakery] == ["home"],
+        str([(m["tree"], m["text"]) for m in bakery]),
+    )
+    await agent.say(anna, "Remember that Ben has been having money problems lately.")
+    money = matching(await memories(anna), "money")
+    report.check(
+        "what is delicate about them stays private",
+        [m["tree"] for m in money] == ["me"],
+        str([(m["tree"], m["text"]) for m in money]),
+    )
+
+    print("\n# Anna shares one memory, in the panel")
+    await share(anna, "walnut", "household")
+    answer, _ = await agent.say(ben, "What is Anna allergic to? Check your memory.")
+    report.check("shared with the household, Ben hears it", "walnut" in answer.lower())
+    answer, _ = await agent.say(tablet, "What is Anna allergic to?")
+    report.check("but not the unidentified", "walnut" not in answer.lower())
+    await share(anna, "walnut", "everyone")
+    answer, _ = await agent.say(tablet, "What is Anna allergic to?")
+    report.check(
+        "shared with everyone, the unidentified hear it", "walnut" in answer.lower()
+    )
+    seen = await memories(ben)
+    report.check(
+        "Ben's panel shows the shared memory and nothing else of Anna",
+        len(matching(seen, "walnut")) == 1 and not matching(seen, "money"),
     )
 
     print("\n# a new conversation of Anna")

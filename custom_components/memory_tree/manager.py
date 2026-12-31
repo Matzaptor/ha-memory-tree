@@ -34,13 +34,15 @@ from .const import (
     UnknownAccess,
 )
 from .errors import MemoryTreeError, forbidden, invalid, not_found
-from .models import Branch, Memory, Owner, OwnerKind, Source
+from .models import Audience, Branch, Memory, Owner, OwnerKind, Source
 from .permissions import (
     Speaker,
+    audiences,
     can_add,
     can_change_branch,
     can_change_memory,
     can_read,
+    can_read_memory,
 )
 from .search import normalize, score
 from .sensitive import looks_sensitive
@@ -135,7 +137,13 @@ class Manager:
             branch = Branch(**item)
             self.branches[branch.id] = branch
         for item in data.get("memories", []):
-            memory = Memory(**{**item, "source": Source(item["source"])})
+            memory = Memory(
+                **{
+                    **item,
+                    "source": Source(item["source"]),
+                    "audience": Audience(item.get("audience", Audience.DEFAULT)),
+                }
+            )
             self.memories[memory.id] = memory
         for owner_id, description in _BUILT_IN.items():
             self.owners.setdefault(
@@ -154,7 +162,15 @@ class Manager:
         return {
             "owners": [asdict(item) for item in self.owners.values()],
             "branches": [asdict(item) for item in self.branches.values()],
-            "memories": [asdict(item) for item in self.memories.values()],
+            "memories": [
+                {
+                    key: value
+                    for key, value in asdict(item).items()
+                    # Left out when unset, so that 0.1.0 can still read the file
+                    if key != "audience" or value != Audience.DEFAULT
+                }
+                for item in self.memories.values()
+            ],
         }
 
     async def async_flush(self) -> None:
@@ -202,27 +218,44 @@ class Manager:
         self._changed()
         return owner
 
+    def reads_all(self, speaker: Speaker, owner: Owner) -> bool:
+        """Whether the speaker reads the whole tree, not only what was shared."""
+        return can_read(speaker, owner, self.settings.unknown_access)
+
     def roots(self, speaker: Speaker) -> list[Owner]:
-        """Return the owners the speaker may read, their own first."""
+        """Return the owners with something for the speaker, their own first."""
         order = {OWNER_HOME: 1, OWNER_COMMONS: 2}
+
+        def rank(owner: Owner) -> int:
+            if owner.kind is OwnerKind.PERSON:
+                return 0 if self.reads_all(speaker, owner) else 4
+            return order.get(owner.id, 3)
+
         return sorted(
             (
                 o
                 for o in self.owners.values()
-                if can_read(speaker, o, self.settings.unknown_access)
+                if self.reads_all(speaker, o)
+                or self.readable_children(speaker, o, None)
             ),
-            key=lambda o: (
-                0 if o.kind is OwnerKind.PERSON else order.get(o.id, 3),
-                o.name.casefold(),
-            ),
+            key=lambda o: (rank(o), o.name.casefold()),
         )
 
-    def key_of(self, owner: Owner) -> str:
-        """Return the first element of the paths of an owner the speaker can read."""
-        if owner.kind is OwnerKind.PERSON:
-            # A speaker reads no other personal tree than their own
+    def key_of(self, owner: Owner, speaker: Speaker) -> str:
+        """Return the first element of the paths of an owner, for this speaker."""
+        if owner.id in _BUILT_IN:
+            return owner.id
+        if owner.kind is OwnerKind.SHARED:
+            return slugify(owner.name)
+        if speaker.personal and owner.person_id == speaker.person_id:
             return OWN_ROOT
-        return owner.id if owner.id in _BUILT_IN else slugify(owner.name)
+        key = slugify(owner.name)
+        taken = {OWN_ROOT, *_BUILT_IN} | {
+            slugify(o.name)
+            for o in self.owners.values()
+            if o.id != owner.id and o.id not in _BUILT_IN and not o.detached
+        }
+        return f"{key}_{owner.id[:4]}" if key in taken else key
 
     def children(self, owner_id: str, parent_id: str | None) -> list[Branch]:
         """Return the branches right under an owner or a branch."""
@@ -248,14 +281,42 @@ class Manager:
             key=lambda m: (m.created, m.id),
         )
 
-    def path(self, branch: Branch) -> str:
+    def readable_memories(
+        self, speaker: Speaker, branch_id: str, *, expired: bool = False
+    ) -> list[Memory]:
+        """Return the memories of a branch that the speaker may hear."""
+        owner = self.owners[self.branches[branch_id].owner_id]
+        return [
+            m
+            for m in self.memories_in(branch_id, expired=expired)
+            if can_read_memory(speaker, owner, m, self.settings.unknown_access)
+        ]
+
+    def readable_children(
+        self, speaker: Speaker, owner: Owner, parent_id: str | None
+    ) -> list[Branch]:
+        """Return the branches right under that the speaker may know of.
+
+        In a tree the speaker does not read, only those on the way to a shared memory:
+        their names show, nothing else of them.
+        """
+        children = self.children(owner.id, parent_id)
+        if self.reads_all(speaker, owner):
+            return children
+        return [
+            b
+            for b in children
+            if any(self.readable_memories(speaker, i) for i in self._subtree(b))
+        ]
+
+    def path(self, branch: Branch, speaker: Speaker) -> str:
         """Return the path of a branch, as the tools write it."""
         names = [branch.name]
         current = branch
         while current.parent_id is not None:
             current = self.branches[current.parent_id]
             names.append(current.name)
-        names.append(self.key_of(self.owners[branch.owner_id]))
+        names.append(self.key_of(self.owners[branch.owner_id], speaker))
         return "/".join(reversed(names))
 
     def get_owner(self, speaker: Speaker, owner_id: str) -> Owner:
@@ -280,19 +341,19 @@ class Manager:
         if memory is None:
             raise not_found("memory")
         owner = self.owners[self.branches[memory.branch_id].owner_id]
-        if not can_read(speaker, owner, self.settings.unknown_access):
+        if not can_read_memory(speaker, owner, memory, self.settings.unknown_access):
             raise not_found("memory")
         return memory
 
     def _root(self, speaker: Speaker, key: str) -> Owner:
         wanted = normalize(key)
         for owner in self.roots(speaker):
-            if normalize(self.key_of(owner)) == wanted:
+            if normalize(self.key_of(owner, speaker)) == wanted:
                 return owner
         raise MemoryTreeError(
             "not_found",
             f"No tree '{key}'. Use one of: "
-            + ", ".join(self.key_of(o) for o in self.roots(speaker)),
+            + ", ".join(self.key_of(o, speaker) for o in self.roots(speaker)),
         )
 
     def _child(self, owner_id: str, parent_id: str | None, name: str) -> Branch | None:
@@ -316,7 +377,16 @@ class Manager:
         owner = self._root(speaker, parts[0])
         branch: Branch | None = None
         for index, part in enumerate(parts[1:], start=1):
-            child = self._child(owner.id, branch.id if branch else None, part)
+            child = next(
+                (
+                    b
+                    for b in self.readable_children(
+                        speaker, owner, branch.id if branch else None
+                    )
+                    if normalize(b.name) == normalize(part)
+                ),
+                None,
+            )
             if child is None:
                 return owner, branch, parts[index:]
             branch = child
@@ -345,8 +415,10 @@ class Manager:
                 branches = [b for b in branches if b.id in inside]
         found: list[tuple[int, str, str, Memory]] = []
         for branch in branches:
-            labels = [self.path(branch), branch.description]
-            for memory in self.memories_in(branch.id):
+            labels = [self.path(branch, speaker)]
+            if self.reads_all(speaker, self.owners[branch.owner_id]):
+                labels.append(branch.description)
+            for memory in self.readable_memories(speaker, branch.id):
                 hits = score(query, [memory.text, *labels])
                 if hits:
                     in_text = score(query, [memory.text])
@@ -401,7 +473,7 @@ class Manager:
         self._unverified_writes.append(now)
 
     def _check_duplicate(
-        self, owner: Owner, text: str, ignore: str | None = None
+        self, speaker: Speaker, owner: Owner, text: str, ignore: str | None = None
     ) -> None:
         wanted = normalize(text)
         today = dt_util.now().date().isoformat()
@@ -412,7 +484,7 @@ class Manager:
                 and self.branches[memory.branch_id].owner_id == owner.id
                 and (memory.expires is None or memory.expires >= today)
             ):
-                path = self.path(self.branches[memory.branch_id])
+                path = self.path(self.branches[memory.branch_id], speaker)
                 raise MemoryTreeError(
                     "duplicate",
                     f"Already saved as memory {memory.id} in {path}.",
@@ -477,6 +549,7 @@ class Manager:
         description: str | None = None,
         pinned: bool = False,
         expires: str | None = None,
+        audience: Audience = Audience.DEFAULT,
     ) -> Memory:
         """Store a memory in a branch, creating the missing ones."""
         self._check_add(speaker, owner)
@@ -484,8 +557,9 @@ class Manager:
             raise invalid("A memory goes in a branch: add a topic to the path.")
         text = _line(text, "text", MAX_TEXT)
         expires = _date(expires)
+        audience = self._audience(speaker, owner, audience)
         branches = self._new_branches(speaker, owner, parent, missing, description)
-        self._check_duplicate(owner, text)
+        self._check_duplicate(speaker, owner, text)
         self._check_room(speaker, len(branches))
         self._check_rate(speaker)
         for branch in branches:
@@ -502,10 +576,20 @@ class Manager:
             # What nobody vouches for never goes in the prompt
             pinned=pinned and speaker.identified,
             expires=expires,
+            audience=audience,
         )
         self.memories[memory.id] = memory
         self._changed()
         return memory
+
+    def _audience(self, speaker: Speaker, owner: Owner, wanted: Audience) -> Audience:
+        """Check a choice of who hears a memory; a level a tree lacks means default."""
+        if wanted is Audience.DEFAULT:
+            return wanted
+        if speaker.source is not Source.PANEL or not speaker.identified:
+            raise forbidden("Sharing is chosen by a signed-in person in the panel.")
+        allowed = audiences(speaker, owner, self.settings.unknown_access)
+        return wanted if wanted in allowed else Audience.DEFAULT
 
     def update_memory(
         self,
@@ -518,6 +602,7 @@ class Manager:
         pinned: bool | None = None,
         expires: str | None = None,
         clear_expiry: bool = False,
+        audience: Audience | None = None,
     ) -> Memory:
         """Rewrite or move a memory. It takes the author of the change."""
         source_owner = self.owners[self.branches[memory.branch_id].owner_id]
@@ -535,8 +620,17 @@ class Manager:
         self._check_add(speaker, owner)
         if parent is None and not missing:
             raise invalid("A memory goes in a branch: add a topic to the path.")
+        # Sharing was agreed for this text in this tree: a move to another tree ends
+        # it, and so does a rewrite by anything but the person in the panel
+        moved = owner.id != source_owner.id
+        in_panel = speaker.source is Source.PANEL and speaker.identified
+        if audience is None:
+            keep = not moved and (in_panel or new_text == memory.text)
+            audience = memory.audience if keep else Audience.DEFAULT
+        else:
+            audience = self._audience(speaker, owner, audience)
         branches = self._new_branches(speaker, owner, parent, missing, description)
-        self._check_duplicate(owner, new_text, ignore=memory.id)
+        self._check_duplicate(speaker, owner, new_text, ignore=memory.id)
         if len(self.branches) + len(branches) > MAX_BRANCHES:
             raise MemoryTreeError("limit", "There are too many branches.")
         self._check_rate(speaker)
@@ -544,6 +638,7 @@ class Manager:
             self.branches[branch.id] = branch
         memory.branch_id = branches[-1].id if branches else parent.id  # type: ignore[union-attr]
         memory.text = new_text
+        memory.audience = audience
         memory.expires = None if clear_expiry else new_expiry
         memory.source = self._source(speaker)
         memory.author = speaker.person_id
@@ -632,6 +727,8 @@ class Manager:
         sibling = self._child(owner.id, parent.id if parent else None, new_name)
         if sibling is not None and sibling.id != branch.id:
             raise invalid(f"There is already a branch '{new_name}' there.")
+        if owner.id != branch.owner_id:
+            self._unshare(subtree)
         for branch_id in subtree:
             self.branches[branch_id].owner_id = owner.id
         branch.parent_id = parent.id if parent else None
@@ -641,6 +738,11 @@ class Manager:
         branch.unverified = False
         self._changed()
         return branch
+
+    def _unshare(self, branch_ids: set[str]) -> None:
+        for memory in self.memories.values():
+            if memory.branch_id in branch_ids:
+                memory.audience = Audience.DEFAULT
 
     def delete_branch(
         self, speaker: Speaker, branch: Branch, *, recursive: bool = False
@@ -753,7 +855,7 @@ class Manager:
             raise MemoryTreeError("limit", "There are too many shared trees.")
         key = slugify(name)
         if key == OWN_ROOT or any(
-            normalize(self.key_of(o)) == normalize(key) for o in shared
+            normalize(self.key_of(o, speaker)) == normalize(key) for o in shared
         ):
             raise invalid(f"The name '{name}' is already used.")
         owner = Owner(
@@ -833,6 +935,8 @@ class Manager:
     def attach_detached(self, owner_id: str, person_id: str, name: str) -> None:
         """Give the tree of a removed person to a person. For administrators."""
         owner = self._detached_owner(owner_id)
+        # What the removed person shared was their choice, not the new owner's
+        self._unshare({b.id for b in self.branches.values() if b.owner_id == owner.id})
         target = self.person_owner(person_id)
         if target is None:
             owner.person_id = person_id

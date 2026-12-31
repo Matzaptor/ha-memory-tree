@@ -99,8 +99,10 @@ def drive(page: Page, shots: Path) -> None:
     row = panel.locator(".memory", has_text="hose")
     row.get_by_role("button", name="Edit").click()
     panel.get_by_label("Text").fill("The hose is in the garage")
+    panel.get_by_label("Who else can hear it").select_option("everyone")
     panel.get_by_role("button", name="Save").click()
     expect(panel.get_by_text("The hose is in the garage")).to_be_visible()
+    expect(panel.get_by_text("Anyone can hear it")).to_be_visible()
     page.screenshot(path=str(shots / "panel.png"))
 
     page.set_viewport_size({"width": 390, "height": 844})

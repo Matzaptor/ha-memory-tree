@@ -15,8 +15,14 @@ from .const import DOMAIN
 from .errors import MemoryTreeError, invalid
 from .identity import async_persons, async_speaker_for_user
 from .manager import Manager
-from .models import Branch, Memory, Owner, OwnerKind, Source
-from .permissions import Speaker, can_add, can_change_branch, can_change_memory
+from .models import Audience, Branch, Memory, Owner, OwnerKind, Source
+from .permissions import (
+    Speaker,
+    audiences,
+    can_add,
+    can_change_branch,
+    can_change_memory,
+)
 
 type Handler = Callable[
     [HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], Manager, Speaker],
@@ -90,6 +96,7 @@ def _memory(
         "author": persons.get(memory.author) if memory.author else None,
         "updated": memory.updated,
         "expires": memory.expires,
+        "audience": memory.audience,
         "editable": can_change_memory(
             speaker, owner, memory, manager.settings.unknown_access
         ),
@@ -99,12 +106,14 @@ def _memory(
 def _branch(
     manager: Manager, speaker: Speaker, owner: Owner, branch: Branch
 ) -> dict[str, Any]:
+    full = manager.reads_all(speaker, owner)
     return {
         "id": branch.id,
         "parent_id": branch.parent_id,
         "name": branch.name,
-        "description": branch.description,
-        "notes": branch.notes,
+        # Of a tree the speaker does not read, only the names on the way are shown
+        "description": branch.description if full else "",
+        "notes": branch.notes if full else "",
         "unverified": branch.unverified,
         "editable": can_change_branch(
             speaker, owner, branch, manager.settings.unknown_access
@@ -112,29 +121,41 @@ def _branch(
     }
 
 
+def _readable_branches(
+    manager: Manager, speaker: Speaker, owner: Owner, parent_id: str | None
+) -> list[Branch]:
+    found: list[Branch] = []
+    for branch in manager.readable_children(speaker, owner, parent_id):
+        found.append(branch)
+        found += _readable_branches(manager, speaker, owner, branch.id)
+    return found
+
+
 def _owner(
     manager: Manager, speaker: Speaker, owner: Owner, persons: dict[str, str]
 ) -> dict[str, Any]:
-    branches = [b for b in manager.branches.values() if b.owner_id == owner.id]
+    full = manager.reads_all(speaker, owner)
+    unknown = manager.settings.unknown_access
+    branches = _readable_branches(manager, speaker, owner, None)
     return {
         "id": owner.id,
-        "key": manager.key_of(owner),
+        "key": manager.key_of(owner, speaker),
         "kind": owner.kind,
         "name": owner.name,
-        "description": owner.description,
-        "addable": can_add(speaker, owner, manager.settings.unknown_access),
+        "description": owner.description if full else "",
+        "shared_only": not full,
+        "audiences": list(audiences(speaker, owner, unknown)),
+        "addable": can_add(speaker, owner, unknown),
         "deletable": speaker.identified
         and owner.kind is OwnerKind.SHARED
         and owner.id not in ("home", "commons")
         and not branches,
-        "branches": [
-            _branch(manager, speaker, owner, b)
-            for b in sorted(branches, key=lambda b: b.name.casefold())
-        ],
+        "branches": [_branch(manager, speaker, owner, b) for b in branches],
         "memories": [
             _memory(manager, speaker, owner, m, persons)
             for b in branches
-            for m in manager.memories_in(b.id, expired=True)
+            # Who may edit a tree also sees what expired, to correct a wrong date
+            for m in manager.readable_memories(speaker, b.id, expired=full)
         ],
     }
 
@@ -174,7 +195,7 @@ def _export(
     persons = async_persons(hass)
     owners = [_owner(manager, speaker, o, persons) for o in manager.roots(speaker)]
     for owner in owners:
-        for key in ("addable", "deletable"):
+        for key in ("addable", "deletable", "audiences"):
             del owner[key]
         for item in (*owner["branches"], *owner["memories"]):
             del item["editable"]
@@ -189,6 +210,7 @@ def _export(
         probatio.Required("text"): str,
         probatio.Optional("pinned", default=False): bool,
         probatio.Optional("expires"): probatio.Any(None, str),
+        probatio.Optional("audience"): probatio.Coerce(Audience),
     },
 )
 def _memory_save(
@@ -209,6 +231,7 @@ def _memory_save(
             pinned=msg["pinned"],
             expires=msg.get("expires"),
             clear_expiry="expires" in msg and not msg["expires"],
+            audience=msg.get("audience"),
         )
     else:
         memory = manager.add_memory(
@@ -219,6 +242,7 @@ def _memory_save(
             msg["text"],
             pinned=msg["pinned"],
             expires=msg.get("expires"),
+            audience=msg.get("audience", Audience.DEFAULT),
         )
     return {"id": memory.id}
 

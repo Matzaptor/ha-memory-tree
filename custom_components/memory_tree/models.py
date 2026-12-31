@@ -23,6 +23,19 @@ class Source(StrEnum):
     UNKNOWN = "unknown"
 
 
+class Audience(StrEnum):
+    """Who besides the usual readers of a tree may hear a memory.
+
+    Only a signed-in person chooses it, in the panel: never an agent.
+    """
+
+    DEFAULT = "default"
+    # Every person of the home, once identified
+    HOUSEHOLD = "household"
+    # Anybody, also a speaker nobody has identified
+    EVERYONE = "everyone"
+
+
 @dataclass(slots=True, kw_only=True)
 class Owner:
     """The root of a tree of memories. Owners decide permissions."""
@@ -66,6 +79,7 @@ class Memory:
     pinned: bool = False
     # ISO date of the last day on which the memory is true
     expires: str | None = None
+    audience: Audience = Audience.DEFAULT
 
     @property
     def unverified(self) -> bool:
